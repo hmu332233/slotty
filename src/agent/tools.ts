@@ -197,17 +197,19 @@ const cancelMeetingTool = tool(
  * SDK MCP Server 생성
  * in-process로 서비스 함수를 tool로 노출
  */
-export const slottyMcpServer = createSdkMcpServer({
-  name: "slotty",
-  version: "1.0.0",
-  tools: [
-    checkAvailabilityTool,
-    findSlotTool,
-    bookMeetingTool,
-    updateMeetingTool,
-    cancelMeetingTool,
-  ],
-});
+export function createSlottyMcpServer() {
+  return createSdkMcpServer({
+    name: "slotty",
+    version: "1.0.0",
+    tools: [
+      checkAvailabilityTool,
+      findSlotTool,
+      bookMeetingTool,
+      updateMeetingTool,
+      cancelMeetingTool,
+    ],
+  });
+}
 
 // Agent가 사용 가능한 tool 이름 목록
 export const ALLOWED_TOOLS = [

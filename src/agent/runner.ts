@@ -4,7 +4,7 @@ import { fileURLToPath } from "url";
 import dayjs from "dayjs";
 import utc from "dayjs/plugin/utc.js";
 import timezone from "dayjs/plugin/timezone.js";
-import { slottyMcpServer, ALLOWED_TOOLS } from "./tools.js";
+import { createSlottyMcpServer, ALLOWED_TOOLS } from "./tools.js";
 import { MEETING_ROOMS } from "../config/rooms.js";
 import { SCHEDULING_DEFAULTS } from "../config/env.js";
 import type { AgentContext, AgentOutput, AgentResult } from "../types/index.js";
@@ -140,9 +140,9 @@ export async function runAgent(context: AgentContext): Promise<AgentResult> {
         type: "json_schema",
         schema: OUTPUT_SCHEMA as Record<string, unknown>,
       },
-      mcpServers: {
-        slotty: slottyMcpServer,
-      },
+        mcpServers: {
+          slotty: createSlottyMcpServer(),
+        },
       allowedTools: ALLOWED_TOOLS,
       permissionMode: "bypassPermissions",
       maxTurns: 8,

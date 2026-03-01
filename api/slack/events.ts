@@ -45,7 +45,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   // 이벤트 처리 대상 확인
   const event = body.event as SlackMentionEvent | undefined;
 
-  if (!event || event.type !== "app_mention") {
+  if (!event) {
+    return res.status(200).json({ ok: true });
+  }
+
+  // app_mention 또는 DM(message.im) 이벤트만 처리
+  const isDM = event.type === "message" && event.channel_type === "im";
+  const isMention = event.type === "app_mention";
+
+  if (!isMention && !isDM) {
     return res.status(200).json({ ok: true });
   }
 

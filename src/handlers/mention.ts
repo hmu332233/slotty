@@ -21,7 +21,7 @@ function getAttendeeIds(mentionedIds: string[], botUserId: string, organizerId: 
 }
 
 /**
- * @멘션 및 쓰레드 메시지 처리
+ * @멘션 및 쓰레드 메시지 처리 (DM 포함)
  * 1. 이전 상태 복원 (메타데이터)
  * 2. Agent 실행
  * 3. 결과를 쓰레드에 포스트 + 메타데이터 저장
@@ -32,6 +32,7 @@ export async function handleMention(params: {
 }): Promise<void> {
   const { event } = params;
   const botUserId = ENV.SLACK_BOT_USER_ID;
+  const isDM = event.channel_type === "im";
 
   // 쓰레드의 루트 메시지 ts
   const threadTs = event.thread_ts ?? event.ts;
@@ -47,6 +48,7 @@ export async function handleMention(params: {
   }
 
   // 멘션된 사용자 ID 추출
+  // DM에서는 봇 자신에 대한 멘션이 없으므로 텍스트에서 @멘션된 다른 사용자만 추출
   const mentionedIds = extractMentionedUserIds(event.text);
   const attendeeSlackIds = getAttendeeIds(mentionedIds, botUserId, event.user);
 

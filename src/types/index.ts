@@ -52,6 +52,7 @@ export interface SlackMentionEvent {
   text: string;
   ts: string;
   channel: string;
+  channel_type?: string; // "im" for DM, "channel" for public channel
   thread_ts?: string;
   event_ts: string;
   bot_id?: string;
