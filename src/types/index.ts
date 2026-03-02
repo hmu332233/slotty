@@ -17,9 +17,11 @@ export type BusyData = Record<string, BusyPeriod[]>;
 
 // 슬롯 타입
 export interface Slot {
-  start: string; // ISO 8601 with timezone
-  end: string;   // ISO 8601 with timezone
-  room: MeetingRoom;
+  start: string;          // ISO 8601 with timezone
+  end: string;            // ISO 8601 with timezone
+  room_id: string;
+  room_name: string;
+  room_calendar_id: string;
 }
 
 // 예약 정보 타입

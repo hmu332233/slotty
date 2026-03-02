@@ -172,8 +172,6 @@ The text field is displayed directly in Slack. Use Slack mrkdwn syntax, NOT stan
 - Strikethrough: ~text~  (NOT ~~text~~)
 - Inline code: \`code\`
 - Section headers: *Header*  (NOT # Header)
-- Line breaks: \\n
-
 Always respond in Korean.
 When a booking is confirmed, include the attendee_mentions value from <context> verbatim in the text field to notify attendees.
 </formatting>

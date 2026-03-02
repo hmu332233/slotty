@@ -137,7 +137,9 @@ export function findSlots(params: {
         results.push({
           start: formatKST(start),
           end: formatKST(end),
-          room: availableRoom,
+          room_id: availableRoom.id,
+          room_name: availableRoom.name,
+          room_calendar_id: availableRoom.calendarId,
         });
       }
     }
