@@ -3,7 +3,7 @@ import { z } from "zod";
 import dayjs from "dayjs";
 import utc from "dayjs/plugin/utc.js";
 import timezone from "dayjs/plugin/timezone.js";
-import { checkAvailability, bookMeeting, updateMeeting, cancelMeeting, DEFAULT_CALENDAR_ID } from "../services/calendar.js";
+import { checkAvailability, bookMeeting, updateMeeting, /* cancelMeeting, */ DEFAULT_CALENDAR_ID } from "../services/calendar.js";
 import { findSlots } from "../services/scheduler.js";
 import { MEETING_ROOMS } from "../config/rooms.js";
 import type { BusyData } from "../types/index.js";
@@ -34,6 +34,32 @@ function normalizeTime(input: string): string {
 }
 
 /**
+ * LLM이 잘라낸 calendar ID를 MEETING_ROOMS 기준으로 복원
+ * e.g. "c_188acm03qghfggdtn77u49jk1kgo6" → "c_188acm03qghfggdtn77u49jk1kgo6@resource.calendar.google.com"
+ * e.g. "room-turing" (room.id) → full calendarId
+ * 일치하는 룸이 없으면 원본 반환
+ */
+function resolveCalendarId(raw: string): string {
+  // 1) 완전 일치
+  const exact = MEETING_ROOMS.find((r) => r.calendarId === raw);
+  if (exact) return exact.calendarId;
+
+  // 2) room.id 일치 (e.g. "room-turing")
+  const byId = MEETING_ROOMS.find((r) => r.id === raw);
+  if (byId) return byId.calendarId;
+
+  // 3) calendarId가 raw로 시작 (suffix 잘림 케이스)
+  const byPrefix = MEETING_ROOMS.find((r) => r.calendarId.startsWith(raw));
+  if (byPrefix) return byPrefix.calendarId;
+
+  // 4) raw가 calendarId를 포함 (그 외 변형)
+  const byIncludes = MEETING_ROOMS.find((r) => raw.includes(r.calendarId) || r.calendarId.includes(raw));
+  if (byIncludes) return byIncludes.calendarId;
+
+  return raw;
+}
+
+/**
  * Tool 실행 함수 — runner의 agent loop에서 호출
  */
 export async function executeTool(name: string, input: Record<string, unknown>): Promise<string> {
@@ -47,7 +73,7 @@ export async function executeTool(name: string, input: Record<string, unknown>):
       }).parse(input);
 
       const roomIds = args.room_calendar_ids.length > 0
-        ? args.room_calendar_ids
+        ? args.room_calendar_ids.map(resolveCalendarId)
         : MEETING_ROOMS.map((r) => r.calendarId);
 
       const busyData = await checkAvailability(
@@ -67,7 +93,7 @@ export async function executeTool(name: string, input: Record<string, unknown>):
       }).parse(input);
 
       const roomIds = args.room_calendar_ids && args.room_calendar_ids.length > 0
-        ? args.room_calendar_ids
+        ? args.room_calendar_ids.map(resolveCalendarId)
         : MEETING_ROOMS.map((r) => r.calendarId);
 
       const busyData = await checkAvailability(
@@ -88,6 +114,33 @@ export async function executeTool(name: string, input: Record<string, unknown>):
         }));
 
       return JSON.stringify(result, null, 2);
+    }
+
+    case "check_time_conflict": {
+      const args = z.object({
+        room_calendar_id: z.string(),
+        start: z.string(), // ISO 8601
+        end: z.string(),   // ISO 8601
+      }).parse(input);
+
+      const resolvedRoomId = resolveCalendarId(args.room_calendar_id);
+      const date = dayjs(args.start).tz(KST).format("YYYY-MM-DD");
+      const busyData = await checkAvailability([], [resolvedRoomId], date, date);
+      const periods = busyData[resolvedRoomId] ?? [];
+
+      const reqStart = dayjs(args.start);
+      const reqEnd = dayjs(args.end);
+
+      const conflicting = periods.filter((p) => {
+        const pStart = dayjs(p.start);
+        const pEnd = dayjs(p.end);
+        return reqStart.isBefore(pEnd) && reqEnd.isAfter(pStart);
+      });
+
+      return JSON.stringify({
+        conflict: conflicting.length > 0,
+        busy_periods: conflicting,
+      });
     }
 
     case "find_slot": {
@@ -130,7 +183,7 @@ export async function executeTool(name: string, input: Record<string, unknown>):
         summary: args.summary,
         start: args.start,
         end: args.end,
-        roomCalendarId: args.room_calendar_id,
+        roomCalendarId: resolveCalendarId(args.room_calendar_id),
         roomName: args.room_name,
         attendeeEmails: args.attendee_emails,
       });
@@ -158,21 +211,23 @@ export async function executeTool(name: string, input: Record<string, unknown>):
           start: args.changes.start,
           end: args.changes.end,
           attendeeEmails: args.changes.attendee_emails,
-          roomCalendarId: args.changes.room_calendar_id,
+          roomCalendarId: args.changes.room_calendar_id
+            ? resolveCalendarId(args.changes.room_calendar_id)
+            : undefined,
           roomName: args.changes.room_name,
         },
       });
       return JSON.stringify({ success: true });
     }
 
-    case "cancel_meeting": {
-      const args = z.object({
-        event_id: z.string(),
-      }).parse(input);
-
-      await cancelMeeting(args.event_id, DEFAULT_CALENDAR_ID);
-      return JSON.stringify({ success: true });
-    }
+    // cancel_meeting: 비활성화 — 취소는 Google Calendar에서 직접 처리
+    // case "cancel_meeting": {
+    //   const args = z.object({
+    //     event_id: z.string(),
+    //   }).parse(input);
+    //   await cancelMeeting(args.event_id, DEFAULT_CALENDAR_ID);
+    //   return JSON.stringify({ success: true });
+    // }
 
     default:
       throw new Error(`Unknown tool: ${name}`);
@@ -208,6 +263,19 @@ export const TOOL_DEFINITIONS: Tool[] = [
         date_end: { type: "string", description: "End date of the query range (YYYY-MM-DD)" },
       },
       required: ["date_start", "date_end"],
+    },
+  },
+  {
+    name: "check_time_conflict",
+    description: "Check whether a specific time slot is already booked in a given meeting room. Call this BEFORE modifying a booking whenever the user requests a specific new time or room. Returns conflict: true/false and the conflicting busy periods.",
+    input_schema: {
+      type: "object",
+      properties: {
+        room_calendar_id: { type: "string", description: "Calendar ID of the meeting room to check" },
+        start: { type: "string", description: "Requested start time in ISO 8601 with timezone (e.g. 2026-03-03T15:00:00+09:00)" },
+        end: { type: "string", description: "Requested end time in ISO 8601 with timezone" },
+      },
+      required: ["room_calendar_id", "start", "end"],
     },
   },
   {
@@ -277,15 +345,16 @@ export const TOOL_DEFINITIONS: Tool[] = [
       required: ["event_id", "changes"],
     },
   },
-  {
-    name: "cancel_meeting",
-    description: "Delete a Google Calendar event. Use the event_id from the existing booking in the request context.",
-    input_schema: {
-      type: "object",
-      properties: {
-        event_id: { type: "string", description: "ID of the event to cancel" },
-      },
-      required: ["event_id"],
-    },
-  },
+  // cancel_meeting: 비활성화 — 취소는 Google Calendar에서 직접 처리
+  // {
+  //   name: "cancel_meeting",
+  //   description: "Delete a Google Calendar event. Use the event_id from the existing booking in the request context.",
+  //   input_schema: {
+  //     type: "object",
+  //     properties: {
+  //       event_id: { type: "string", description: "ID of the event to cancel" },
+  //     },
+  //     required: ["event_id"],
+  //   },
+  // },
 ];

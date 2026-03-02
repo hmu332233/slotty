@@ -29,8 +29,8 @@ const OUTPUT_SCHEMA = {
     },
     action: {
       type: "string",
-      enum: ["booked", "cancelled", "collecting", "none"],
-      description: "booked: 예약 완료, cancelled: 취소 완료, collecting: 정보 수집 중, none: 일반 응답",
+      enum: ["booked", "collecting", "none"],
+      description: "booked: 예약 완료, collecting: 정보 수집 중, none: 일반 응답",
     },
     // 수집 정보 (flat) — 사용자가 명시한 것만 포함
     title: { type: "string", description: "사용자가 지정한 미팅 제목" },
@@ -44,11 +44,6 @@ const OUTPUT_SCHEMA = {
     booked_room_id: { type: "string", description: "확정된 회의실 ID" },
     booked_room_name: { type: "string", description: "확정된 회의실 이름" },
     attendee_emails: { type: "array", items: { type: "string" }, description: "참석자 이메일 목록" },
-    // 취소 완료 필드 (action=cancelled일 때만)
-    cancelled_event_id: {
-      type: "string",
-      description: "취소된 event_id",
-    },
   },
   required: ["text", "action"],
   additionalProperties: false,
@@ -104,8 +99,9 @@ Check <collection_status> in the request.
 BOOKED (state: booked)
 Existing booking info is in <existing_booking>. Handle modification, cancellation, or info queries:
 - Intent is INFO_QUERY → answer directly, action: "none"
-- Modify: cancel existing event → search new slot → rebook
-- Cancel: cancel existing event (action: cancelled)
+- Modify (time or room change): call check_time_conflict with the current room_calendar_id and the new start/end → if conflict → report to user (action: "none"), do NOT modify → if free → call update_meeting directly with the new start/end/room
+- Modify (title or attendee only): call update_meeting directly, no availability check needed
+- Cancel request: inform the user to delete the event directly in Google Calendar (action: "none")
 </state_machine>
 
 <booking_rules>
@@ -132,10 +128,10 @@ ${roomsText}
 <tools>
 1. check_availability — query busy times using attendee emails + room calendar IDs
 2. get_room_availability — query busy times for a room only (no attendees). Use when checking room availability independently.
-3. find_slot — compute available slots (max 5) from busy data. slots[0] = earliest → use for booking. slots[1] through slots[4] = alternatives → include in response.
-4. book_meeting — create a Google Calendar event using slots[0]
-5. update_meeting — modify an existing booking (reschedule, add attendees, etc.)
-6. cancel_meeting — cancel an existing booking
+3. check_time_conflict — check if a specific time slot is already booked in a given room. Returns conflict: true/false. Call this BEFORE modifying a booking when the user requests a specific new time or room.
+4. find_slot — compute available slots (max 5) from busy data. slots[0] = earliest → use for booking. slots[1] through slots[4] = alternatives → include in response.
+5. book_meeting — create a Google Calendar event using slots[0]
+6. update_meeting — modify an existing booking (reschedule, add attendees, etc.)
 </tools>
 
 <output_format>
@@ -143,7 +139,6 @@ Always respond via the final_answer tool. Never output plain text directly.
 
 action values:
 - "booked": booking complete → must include: event_id, booked_start, booked_end, booked_room_id, booked_room_name, attendee_emails
-- "cancelled": cancellation complete → must include: cancelled_event_id
 - "collecting": missing required info, asking the user → include any already-collected fields
 - "none": general response (questions, explanations, etc.)
 
@@ -184,6 +179,7 @@ CRITICAL — these rules override everything else:
 4. Always use Slack mrkdwn syntax in the text field (not Markdown).
 5. Always respond in Korean.
 6. For INFO_QUERY intent, NEVER ask for attendees, title, or any booking fields. Respond directly with the requested information (action: "none"), using tools as needed.
+7. Calendar IDs must be copied VERBATIM from the <rooms> section above. NEVER truncate, shorten, or modify them in any way. The full format is always "c_...@resource.calendar.google.com".
 </system-reminder>
 `;
 

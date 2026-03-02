@@ -37,7 +37,7 @@ export interface Booking {
 }
 
 // 메타데이터 상태
-export type SchedulingState = "collecting" | "booked" | "cancelled";
+export type SchedulingState = "collecting" | "booked";
 
 // 메시지 메타데이터 페이로드
 export interface SlottyMetadata {
@@ -110,6 +110,5 @@ export interface AgentOutput {
   booked_room_name?: string;
   attendee_emails?: string[];          // Slack ID 변환은 시스템이 담당
 
-  // 취소 완료 시 (action === "cancelled")
-  cancelled_event_id?: string;
+
 }
