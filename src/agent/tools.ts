@@ -4,7 +4,7 @@ import dayjs from "dayjs";
 import utc from "dayjs/plugin/utc.js";
 import timezone from "dayjs/plugin/timezone.js";
 import { checkAvailability, bookMeeting, updateMeeting, cancelMeeting } from "../services/calendar.js";
-import { findSlot } from "../services/scheduler.js";
+import { findSlots } from "../services/scheduler.js";
 import { MEETING_ROOMS } from "../config/rooms.js";
 import type { BusyData } from "../types/index.js";
 
@@ -101,7 +101,7 @@ export async function executeTool(name: string, input: Record<string, unknown>):
         date_end: z.string(),
       }).parse(input);
 
-      const slot = findSlot({
+      const slots = findSlots({
         busyData: args.busy_data as BusyData,
         attendeeEmails: args.attendee_emails,
         durationMinutes: args.duration_minutes,
@@ -109,10 +109,11 @@ export async function executeTool(name: string, input: Record<string, unknown>):
         preferredEnd: args.preferred_end ? normalizeTime(args.preferred_end) : undefined,
         dateStart: normalizeDate(args.date_start),
         dateEnd: normalizeDate(args.date_end),
+        limit: 3,
       });
 
-      if (!slot) return JSON.stringify({ slot: null, message: "가능한 슬롯을 찾을 수 없습니다." });
-      return JSON.stringify({ slot });
+      if (slots.length === 0) return JSON.stringify({ slots: [], message: "가능한 슬롯을 찾을 수 없습니다." });
+      return JSON.stringify({ slots });
     }
 
     case "book_meeting": {
@@ -213,7 +214,7 @@ export const TOOL_DEFINITIONS: Tool[] = [
   },
   {
     name: "find_slot",
-    description: "busy 시간 데이터를 받아 참석자 모두가 가능한 최적 슬롯과 회의실을 계산합니다.",
+    description: "busy 시간 데이터를 받아 참석자 모두가 가능한 슬롯 후보 목록(최대 3개)을 계산합니다. slots[0]이 가장 빠른 슬롯입니다.",
     input_schema: {
       type: "object",
       properties: {

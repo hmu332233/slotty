@@ -5,7 +5,7 @@ import timezone from "dayjs/plugin/timezone.js";
 import { TOOL_DEFINITIONS, executeTool } from "./tools.js";
 import { MEETING_ROOMS } from "../config/rooms.js";
 import { SCHEDULING_DEFAULTS } from "../config/env.js";
-import type { AgentContext, AgentOutput, AgentResult } from "../types/index.js";
+import type { AgentContext, AgentOutput } from "../types/index.js";
 
 dayjs.extend(utc);
 dayjs.extend(timezone);
@@ -18,50 +18,39 @@ const roomsText = MEETING_ROOMS.map(
 
 /**
  * 구조화된 출력 스키마 — final_answer tool의 input_schema로 사용
+ * AgentOutput 타입과 1:1 대응
  */
 const OUTPUT_SCHEMA = {
   type: "object" as const,
   properties: {
-    display_text: {
+    text: {
       type: "string",
       description: "Slack 쓰레드에 표시할 한국어 응답 텍스트",
     },
     action: {
       type: "string",
       enum: ["booked", "cancelled", "collecting", "none"],
-      description:
-        "booked: 예약 완료, cancelled: 취소 완료, collecting: 정보 수집 중, none: 일반 응답",
+      description: "booked: 예약 완료, cancelled: 취소 완료, collecting: 정보 수집 중, none: 일반 응답",
     },
-    collected: {
-      type: "object",
-      description: "사용자가 명시적으로 지정한 정보. 모든 action에서 사용 가능. 사용자가 명시하지 않은 필드는 포함하지 말 것",
-      properties: {
-        room_id: { type: "string", description: "사용자가 요청한 회의실 ID" },
-        preferred_time: { type: "string", description: "사용자가 요청한 시간 (ISO 8601)" },
-        duration_minutes: { type: "number", description: "사용자가 요청한 미팅 시간(분)" },
-        title: { type: "string", description: "사용자가 지정한 미팅 제목" },
-      },
-    },
-    booking: {
-      type: "object",
-      description: "action이 booked일 때만 포함",
-      properties: {
-        event_id: { type: "string" },
-        date: { type: "string", description: "YYYY-MM-DD" },
-        start: { type: "string", description: "ISO 8601" },
-        end: { type: "string", description: "ISO 8601" },
-        room_id: { type: "string" },
-        room_name: { type: "string" },
-        attendee_emails: { type: "array", items: { type: "string" } },
-      },
-      required: ["event_id", "date", "start", "end", "room_id", "room_name", "attendee_emails"],
-    },
+    // 수집 정보 (flat) — 사용자가 명시한 것만 포함
+    title: { type: "string", description: "사용자가 지정한 미팅 제목" },
+    room_id: { type: "string", description: "사용자가 요청한 회의실 ID" },
+    preferred_time: { type: "string", description: "사용자가 요청한 시간 (ISO 8601)" },
+    duration_minutes: { type: "number", description: "사용자가 요청한 미팅 시간(분)" },
+    // 예약 완료 필드 (action=booked일 때만)
+    event_id: { type: "string", description: "Google Calendar 이벤트 ID" },
+    booked_start: { type: "string", description: "시작 시간 (ISO 8601)" },
+    booked_end: { type: "string", description: "종료 시간 (ISO 8601)" },
+    booked_room_id: { type: "string", description: "확정된 회의실 ID" },
+    booked_room_name: { type: "string", description: "확정된 회의실 이름" },
+    attendee_emails: { type: "array", items: { type: "string" }, description: "참석자 이메일 목록" },
+    // 취소 완료 필드 (action=cancelled일 때만)
     cancelled_event_id: {
       type: "string",
-      description: "action이 cancelled일 때 취소된 event_id",
+      description: "취소된 event_id",
     },
   },
-  required: ["display_text", "action"],
+  required: ["text", "action"],
   additionalProperties: false,
 };
 
@@ -118,30 +107,36 @@ ${roomsText}
 ## tool 사용 가이드
 1. **check_availability**: 참석자 이메일과 회의실 캘린더 ID로 busy 시간대 조회
 2. **get_room_availability**: 참석자 없이 회의실의 busy 시간대만 조회. 특정 회의실이 언제 비어있는지 순수하게 확인할 때 사용
-3. **find_slot**: busy 데이터로 최적 슬롯과 회의실 계산
-4. **book_meeting**: 슬롯 확정 후 Google Calendar 이벤트 생성
+3. **find_slot**: busy 데이터로 가능한 슬롯 목록(최대 3개)을 계산. `slots[0]`이 가장 빠른 슬롯 → 예약에 사용. `slots[1]`, `slots[2]`는 대안 선택지로 응답에 포함
+4. **book_meeting**: `slots[0]`으로 Google Calendar 이벤트 생성
 5. **update_meeting**: 기존 예약 수정 (날짜변경, 참석자 추가 등)
 6. **cancel_meeting**: 예약 취소
 
 ## 응답 방법 (중요)
 모든 작업이 완료되면 반드시 **final_answer tool을 호출**하여 응답하세요.
 
-### collected (중요!)
-사용자가 **명시적으로 지정한 정보**를 반환합니다. 모든 action에서 사용 가능.
-- room_id: 사용자가 특정 회의실 요청 시
-- preferred_time: 사용자가 특정 시간 요청 시 (ISO 8601로 변환)
-- duration_minutes: 사용자가 미팅 길이 요청 시
+### 수집 정보 필드 (중요!)
+사용자가 **명시적으로 지정한 정보**를 최상위 필드로 반환합니다. 모든 action에서 사용 가능.
 - title: 사용자가 제목 지정 시
-**주의**: 사용자가 명시하지 않은 필드는 포함하지 마세요. 기본값을 collected에 넣지 마세요.
+- room_id: 사용자가 특정 회의실 요청 시
+- preferred_time: 사용자가 요청한 시간 (ISO 8601로 변환)
+- duration_minutes: 사용자가 미팅 길이 요청 시
+**주의**: 사용자가 명시하지 않은 필드는 포함하지 마세요. 기본값을 넣지 마세요.
 
 ### action
-- \`booked\`: 예약 완료 → booking 필드 반드시 포함, collected도 함께 반환
+- \`booked\`: 예약 완료 → event_id, booked_start, booked_end, booked_room_id, booked_room_name, attendee_emails 반드시 포함
 - \`cancelled\`: 취소 완료 → cancelled_event_id 반드시 포함
-- \`collecting\`: 필수 정보 부족, 질문 중 → 수집된 정보가 있으면 collected 반환
+- \`collecting\`: 필수 정보 부족, 질문 중 → 수집된 정보가 있으면 해당 필드 반환
 - \`none\`: 위 외의 일반 응답
 
-### booking
-action=booked일 때만 포함. book_meeting tool 결과의 event_id와 슬롯 정보로 채움
+### 예약 완료 필드 (action=booked일 때만)
+book_meeting tool 결과로 채움:
+- event_id: Google Calendar 이벤트 ID
+- booked_start: 시작 시간 (ISO 8601)
+- booked_end: 종료 시간 (ISO 8601)
+- booked_room_id: 회의실 ID
+- booked_room_name: 회의실 이름
+- attendee_emails: 참석자 이메일 목록
 
 ### cancelled_event_id
 action=cancelled일 때만 포함. cancel_meeting에 사용한 event_id
@@ -154,7 +149,21 @@ action=cancelled일 때만 포함. cancel_meeting에 사용한 event_id
 ## 중요 사항
 - 항상 한국어로 응답하세요
 - 시간/회의실은 없으면 기본값 사용, 절대 물어보지 마세요
-- 예약 성공 시: 날짜·시간·회의실을 명확히 포함하고 "수정이 필요하면 말씀해주세요" 문구 포함
+- 예약 성공 시: 컨텍스트의 "참석자 Slack 멘션" 값을 text에 그대로 포함하여 참석자에게 알림
+
+## 예약 완료 응답 형식 (action=booked일 때 반드시 준수)
+예약이 완료되면 아래 세 가지를 순서대로 반드시 포함하세요.
+
+1. **예약 정보 요약**
+   - 제목, 날짜, 시간, 회의실, 참석자를 명확하게 정리해서 보여주세요.
+
+2. **다른 가능한 시간 선택지**
+   - find_slot 결과의 `slots[1]`, `slots[2]` (대안 슬롯)를 번호 목록으로 보여주세요.
+   - 예시 형식: "다른 시간을 원하시면:\n1. 3월 4일(화) 14:00 — 회의실 B\n2. 3월 5일(수) 13:00 — 회의실 A"
+   - 대안 슬롯이 없으면 이 항목은 생략하세요.
+
+3. **추가 탐색 제안**
+   - "다른 조건으로 찾아드릴 수도 있습니다" 등 추가로 도움을 드릴 수 있다고 한 줄로 안내하세요.
 `;
 
 /**
@@ -166,6 +175,10 @@ function buildUserMessage(context: AgentContext): string {
 
   const attendeeEmailStatus = context.attendeeEmails.length > 0
     ? `${context.attendeeEmails.join(", ")} (확정됨 — @멘션에서 자동 조회)`
+    : "없음";
+
+  const attendeeSlackMentions = context.attendeeSlackIds.length > 0
+    ? context.attendeeSlackIds.map((id) => `<@${id}>`).join(" ")
     : "없음";
 
   const existingBookingInfo = meta?.event_id
@@ -196,6 +209,7 @@ function buildUserMessage(context: AgentContext): string {
 - 오늘 날짜: ${todayStr} (KST)
 - 요청자 이메일: ${context.organizerEmail ?? "조회 실패"}
 - 참석자 이메일: ${attendeeEmailStatus}
+- 참석자 Slack 멘션: ${attendeeSlackMentions}
 - 현재 상태: ${meta?.state ?? "신규"}${existingBookingInfo}${collectionStatus}
 
 ## 사용자 요청
@@ -211,7 +225,7 @@ function elapsed(startMs: number): string {
  * Agent loop 실행
  * @anthropic-ai/sdk Messages API를 직접 사용하여 subprocess 없이 동작
  */
-export async function runAgent(context: AgentContext): Promise<AgentResult> {
+export async function runAgent(context: AgentContext): Promise<AgentOutput> {
   const agentStart = Date.now();
 
   console.log("[runAgent] ▶ 시작", {
@@ -248,7 +262,7 @@ export async function runAgent(context: AgentContext): Promise<AgentResult> {
       });
     } catch (err) {
       console.error(`[runAgent] ❌ API 호출 실패 +${elapsed(agentStart)}`, err);
-      return { text: "죄송합니다, 응답을 처리하지 못했습니다." };
+      return { text: "죄송합니다, 응답을 처리하지 못했습니다.", action: "none" };
     }
 
     // assistant 응답을 messages에 추가
@@ -267,7 +281,7 @@ export async function runAgent(context: AgentContext): Promise<AgentResult> {
         action: output.action,
         turns: turn + 1,
       });
-      return parseOutput(output);
+      return output;
     }
 
     // end_turn인데 final_answer가 없으면 종료
@@ -302,20 +316,6 @@ export async function runAgent(context: AgentContext): Promise<AgentResult> {
   }
 
   console.error(`[runAgent] ❌ MAX_TURNS 초과 또는 비정상 종료 +${elapsed(agentStart)}`);
-  return { text: "죄송합니다, 응답을 처리하지 못했습니다." };
+  return { text: "죄송합니다, 응답을 처리하지 못했습니다.", action: "none" };
 }
 
-function parseOutput(output: AgentOutput): AgentResult {
-  const text = output.display_text;
-
-  if (output.action === "booked" && output.booking) {
-    return { text, action: "booked", booking: output.booking, collected: output.collected };
-  }
-  if (output.action === "cancelled") {
-    return { text, action: "cancelled", cancelledEventId: output.cancelled_event_id, collected: output.collected };
-  }
-  if (output.action === "collecting") {
-    return { text, action: "collecting", collected: output.collected };
-  }
-  return { text };
-}

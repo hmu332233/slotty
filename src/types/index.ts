@@ -85,30 +85,25 @@ export interface AgentContext {
 }
 
 // Agent 구조화 출력 타입 (JSON Schema OUTPUT_SCHEMA와 1:1 대응)
+// SlottyMetadata와 구조를 최대한 맞춰 중간 변환 레이어 제거
 export interface AgentOutput {
-  display_text: string;
-  action: "booked" | "cancelled" | "collecting" | "none";
-  collected?: {
-    room_id?: string;
-    preferred_time?: string;    // ISO 8601
-    duration_minutes?: number;
-    title?: string;
-  };
-  booking?: {
-    event_id: string;
-    date: string;
-    start: string;
-    end: string;
-    room_id: string;
-    room_name: string;
-    attendee_emails: string[];
-  };
+  text: string;                        // Slack에 표시할 한국어 응답
+  action: SchedulingState | "none";    // SchedulingState와 통일
+
+  // 수집 정보 (flat, 사용자가 명시한 것만 포함)
+  title?: string;
+  room_id?: string;
+  preferred_time?: string;             // ISO 8601
+  duration_minutes?: number;
+
+  // 예약 완료 시 (action === "booked")
+  event_id?: string;
+  booked_start?: string;               // ISO 8601
+  booked_end?: string;                 // ISO 8601
+  booked_room_id?: string;
+  booked_room_name?: string;
+  attendee_emails?: string[];          // Slack ID 변환은 시스템이 담당
+
+  // 취소 완료 시 (action === "cancelled")
   cancelled_event_id?: string;
 }
-
-// Agent 실행 결과 (discriminated union)
-export type AgentResult =
-  | { text: string; action: "booked"; booking: AgentOutput["booking"] & {}; collected?: AgentOutput["collected"] }
-  | { text: string; action: "cancelled"; cancelledEventId?: string; collected?: AgentOutput["collected"] }
-  | { text: string; action: "collecting"; collected?: AgentOutput["collected"] }
-  | { text: string; action?: undefined; collected?: AgentOutput["collected"] };

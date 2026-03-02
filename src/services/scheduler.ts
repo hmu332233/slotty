@@ -82,11 +82,11 @@ function generateSlotCandidates(
 }
 
 /**
- * busy 데이터를 받아 최적 슬롯 계산
- * 선호 시간대 우선, 가장 빠른 슬롯 선택
+ * busy 데이터를 받아 가능한 슬롯 목록 계산
+ * 선호 시간대 우선, 빠른 순서로 최대 limit개 반환
  * 회의실도 함께 검색
  */
-export function findSlot(params: {
+export function findSlots(params: {
   busyData: BusyData;
   attendeeEmails: string[];
   durationMinutes?: number;
@@ -94,7 +94,8 @@ export function findSlot(params: {
   preferredEnd?: string;
   dateStart: string;
   dateEnd: string;
-}): Slot | null {
+  limit?: number;
+}): Slot[] {
   const {
     busyData,
     attendeeEmails,
@@ -103,15 +104,21 @@ export function findSlot(params: {
     preferredEnd = SCHEDULING_DEFAULTS.PREFERRED_END,
     dateStart,
     dateEnd,
+    limit = 3,
   } = params;
 
   const businessDays = getBusinessDays(dateStart, dateEnd);
+  const results: Slot[] = [];
 
   // 날짜 순서대로 슬롯 탐색
   for (const date of businessDays) {
+    if (results.length >= limit) break;
+
     const candidates = generateSlotCandidates(date, preferredStart, preferredEnd, durationMinutes);
 
     for (const { start, end } of candidates) {
+      if (results.length >= limit) break;
+
       // 모든 참석자가 가능한지 확인
       const attendeesAvailable = attendeeEmails.every((email) => {
         const busy = busyData[email] ?? [];
@@ -127,16 +134,16 @@ export function findSlot(params: {
       });
 
       if (availableRoom) {
-        return {
+        results.push({
           start: formatKST(start),
           end: formatKST(end),
           room: availableRoom,
-        };
+        });
       }
     }
   }
 
-  return null;
+  return results;
 }
 
 /**

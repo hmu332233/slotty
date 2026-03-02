@@ -1,14 +1,8 @@
-import dayjs from "dayjs";
-import utc from "dayjs/plugin/utc.js";
-import timezone from "dayjs/plugin/timezone.js";
 import { getUserEmails, postThreadMessage } from "../services/slack.js";
 import { ENV } from "../config/env.js";
 import { getMetadataFromThread, buildMetadata } from "../state/metadata.js";
 import { runAgent } from "../agent/runner.js";
-import type { SlackMentionEvent, AgentContext, AgentResult, SlottyMetadata } from "../types/index.js";
-
-dayjs.extend(utc);
-dayjs.extend(timezone);
+import type { SlackMentionEvent, AgentContext, AgentOutput, SlottyMetadata } from "../types/index.js";
 
 /**
  * Slack 텍스트에서 @멘션된 사용자 ID 추출
@@ -32,7 +26,6 @@ function getAttendeeIds(mentionedIds: string[], botUserId: string): string[] {
  * 1. 이전 상태 복원 (메타데이터)
  * 2. Agent 실행
  * 3. 결과를 쓰레드에 포스트 + 메타데이터 저장
- * 4. DM 알림
  */
 export async function handleMention(params: {
   event: SlackMentionEvent;
@@ -110,7 +103,7 @@ export async function handleMention(params: {
   };
 
   // Agent 실행
-  let agentResult: AgentResult;
+  let agentResult: AgentOutput;
   try {
     agentResult = await runAgent(context);
   } catch (error) {
@@ -126,50 +119,32 @@ export async function handleMention(params: {
   // 메타데이터 구성
   let newMetadata: SlottyMetadata | null = null;
 
-  // Agent가 수집한 정보 (기존 정보와 병합, 새 정보가 우선)
-  const mergedCollected = {
-    title: agentResult.collected?.title ?? existingMetadata?.title,
-    room_id: agentResult.collected?.room_id ?? existingMetadata?.room_id,
-    preferred_time: agentResult.collected?.preferred_time ?? existingMetadata?.preferred_time,
-    duration_minutes: agentResult.collected?.duration_minutes ?? existingMetadata?.duration_minutes,
-  };
+  if (agentResult.action !== "none") {
+    // 수집 정보 머지: 새 값 우선, 없으면 기존 값 유지
+    const baseMetadata: SlottyMetadata = {
+      state: agentResult.action,
+      organizer_slack_id: event.user,
+      attendee_slack_ids: allAttendeeIds,
+      title: agentResult.title ?? existingMetadata?.title,
+      room_id: agentResult.room_id ?? existingMetadata?.room_id,
+      preferred_time: agentResult.preferred_time ?? existingMetadata?.preferred_time,
+      duration_minutes: agentResult.duration_minutes ?? existingMetadata?.duration_minutes,
+    };
 
-  if (agentResult.action === "booked") {
-    const bd = agentResult.booking;
-
-    newMetadata = {
-      state: "booked",
-      organizer_slack_id: event.user,
-      attendee_slack_ids: allAttendeeIds,
-      title: mergedCollected.title,
-      room_id: mergedCollected.room_id,
-      preferred_time: mergedCollected.preferred_time,
-      duration_minutes: mergedCollected.duration_minutes,
-      event_id: bd.event_id,
-      booked_start: bd.start,
-      booked_end: bd.end,
-      booked_room_id: bd.room_id,
-      booked_room_name: bd.room_name,
-    };
-  } else if (agentResult.action === "cancelled") {
-    newMetadata = {
-      state: "cancelled",
-      organizer_slack_id: event.user,
-      attendee_slack_ids: allAttendeeIds,
-      title: mergedCollected.title,
-    };
-  } else if (agentResult.action === "collecting") {
-    newMetadata = {
-      state: "collecting",
-      organizer_slack_id: event.user,
-      attendee_slack_ids: allAttendeeIds,
-      title: mergedCollected.title,
-      room_id: mergedCollected.room_id,
-      preferred_time: mergedCollected.preferred_time,
-      duration_minutes: mergedCollected.duration_minutes,
-    };
+    if (agentResult.action === "booked") {
+      newMetadata = {
+        ...baseMetadata,
+        event_id: agentResult.event_id,
+        booked_start: agentResult.booked_start,
+        booked_end: agentResult.booked_end,
+        booked_room_id: agentResult.booked_room_id,
+        booked_room_name: agentResult.booked_room_name,
+      };
+    } else {
+      newMetadata = baseMetadata;
+    }
   } else if (existingMetadata) {
-    // action이 명시적으로 없으면 기존 메타데이터 유지
+    // action: "none" 이면 기존 메타데이터 유지
     newMetadata = existingMetadata;
   }
 
@@ -181,20 +156,4 @@ export async function handleMention(params: {
     metadata: newMetadata ? buildMetadata(newMetadata) : undefined,
   });
 
-  // 쓰레드 알림: 예약 성공 시 참석자 태그와 함께 알림
-  if (agentResult.action === "booked" && newMetadata?.booked_start) {
-    const attendeeMentions = allAttendeeIds.map((id) => `<@${id}>`).join(" ");
-    const kstStart = dayjs(newMetadata.booked_start).tz("Asia/Seoul");
-    const kstEnd = newMetadata.booked_end ? dayjs(newMetadata.booked_end).tz("Asia/Seoul") : null;
-    const date = kstStart.format("YYYY-MM-DD");
-    const startTime = kstStart.format("HH:mm");
-    const endTime = kstEnd?.format("HH:mm");
-    const notifyText = `📅 미팅이 예약되었습니다!\n- 제목: ${newMetadata.title ?? "(제목 없음)"}\n- 일시: ${date} ${startTime}~${endTime}\n- 장소: ${newMetadata.booked_room_name}\n- 참석자: ${attendeeMentions}`;
-
-    await postThreadMessage({
-      channel: event.channel,
-      threadTs,
-      text: notifyText,
-    });
-  }
 }
