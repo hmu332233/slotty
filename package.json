@@ -3,24 +3,24 @@
   "version": "1.0.0",
   "description": "Slack mention-based meeting scheduler with Google Calendar integration",
   "private": true,
+  "type": "module",
   "scripts": {
-    "dev": "vercel dev",
-    "build": "tsc --noEmit",
+    "vercel:dev": "vercel dev",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@anthropic-ai/claude-agent-sdk": "^0.2.63",
+    "@anthropic-ai/sdk": "^0.78.0",
+    "@googleapis/calendar": "^14.2.0",
     "@slack/web-api": "^7.0.0",
     "@vercel/functions": "^3.4.3",
     "dayjs": "^1.11.19",
-    "googleapis": "^140.0.0",
     "zod": "^4.0.0"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",
     "@vercel/node": "^5.6.9",
     "typescript": "^5.3.0",
-    "vercel": "^37.0.0"
+    "vercel": "^50.25.4"
   },
   "keywords": [],
   "author": "",
