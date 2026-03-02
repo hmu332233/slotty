@@ -180,45 +180,45 @@ export async function executeTool(name: string, input: Record<string, unknown>):
 }
 
 /**
- * Anthropic Messages API tool 정의
+ * Anthropic Messages API tool definitions
  */
 export const TOOL_DEFINITIONS: Tool[] = [
   {
     name: "check_availability",
-    description: "참석자와 회의실의 busy 시간대를 조회합니다. FreeBusy API를 사용합니다.",
+    description: "Query busy times for both attendees and meeting rooms using the FreeBusy API. Use this when you need to find a slot that works for specific attendees AND a room simultaneously. Pass the result directly to find_slot.",
     input_schema: {
       type: "object",
       properties: {
-        emails: { type: "array", items: { type: "string" }, description: "참석자 이메일 목록" },
-        room_calendar_ids: { type: "array", items: { type: "string" }, description: "회의실 캘린더 ID 목록. 비어있으면 모든 회의실을 조회합니다." },
-        date_start: { type: "string", description: "조회 시작 날짜 (YYYY-MM-DD)" },
-        date_end: { type: "string", description: "조회 종료 날짜 (YYYY-MM-DD)" },
+        emails: { type: "array", items: { type: "string" }, description: "List of attendee email addresses" },
+        room_calendar_ids: { type: "array", items: { type: "string" }, description: "List of room calendar IDs to check. Pass an empty array to check all rooms." },
+        date_start: { type: "string", description: "Start date of the query range (YYYY-MM-DD)" },
+        date_end: { type: "string", description: "End date of the query range (YYYY-MM-DD)" },
       },
       required: ["emails", "room_calendar_ids", "date_start", "date_end"],
     },
   },
   {
     name: "get_room_availability",
-    description: "회의실의 busy 시간대를 조회합니다. 참석자 없이 순수하게 회의실 가용성만 확인할 때 사용합니다.",
+    description: "Query busy times for meeting rooms only, without any attendees. Use this when you need to check when a specific room is free, independent of any attendee schedules (e.g. 'when is Room A available?'). Do NOT use this for booking — use check_availability instead.",
     input_schema: {
       type: "object",
       properties: {
-        room_calendar_ids: { type: "array", items: { type: "string" }, description: "조회할 회의실 캘린더 ID 목록. 비어있으면 모든 회의실 조회" },
-        date_start: { type: "string", description: "조회 시작 날짜 (YYYY-MM-DD)" },
-        date_end: { type: "string", description: "조회 종료 날짜 (YYYY-MM-DD)" },
+        room_calendar_ids: { type: "array", items: { type: "string" }, description: "List of room calendar IDs to check. Pass an empty array to check all rooms." },
+        date_start: { type: "string", description: "Start date of the query range (YYYY-MM-DD)" },
+        date_end: { type: "string", description: "End date of the query range (YYYY-MM-DD)" },
       },
       required: ["date_start", "date_end"],
     },
   },
   {
     name: "find_slot",
-    description: "busy 시간 데이터를 받아 참석자 모두가 가능한 슬롯 후보 목록(최대 3개)을 계산합니다. slots[0]이 가장 빠른 슬롯입니다.",
+    description: "Compute up to 3 available meeting slots from busy time data. Returns a slots array where slots[0] is the earliest available slot — use this for booking. slots[1] and slots[2] are alternatives to present to the user. Each slot contains: start (ISO 8601), end (ISO 8601), room_id, room_name, and room_calendar_id.",
     input_schema: {
       type: "object",
       properties: {
         busy_data: {
           type: "object",
-          description: "check_availability 결과. 캘린더 ID → busy 시간 배열",
+          description: "Busy time map from check_availability. Keys are calendar IDs, values are arrays of {start, end} busy periods.",
           additionalProperties: {
             type: "array",
             items: {
@@ -228,49 +228,49 @@ export const TOOL_DEFINITIONS: Tool[] = [
             },
           },
         },
-        attendee_emails: { type: "array", items: { type: "string" }, description: "참석자 이메일 목록" },
-        duration_minutes: { type: "number", description: "미팅 시간(분). 기본값 60" },
-        preferred_start: { type: "string", description: "선호 시작 시각 HH:MM. 기본값 13:00" },
-        preferred_end: { type: "string", description: "선호 종료 시각 HH:MM. 기본값 18:00" },
-        date_start: { type: "string", description: "검색 시작 날짜 (YYYY-MM-DD)" },
-        date_end: { type: "string", description: "검색 종료 날짜 (YYYY-MM-DD)" },
+        attendee_emails: { type: "array", items: { type: "string" }, description: "List of attendee email addresses" },
+        duration_minutes: { type: "number", description: "Meeting duration in minutes. Defaults to 60." },
+        preferred_start: { type: "string", description: "Preferred start time in HH:MM format (KST). Defaults to 13:00." },
+        preferred_end: { type: "string", description: "Preferred end time in HH:MM format (KST). Defaults to 18:00." },
+        date_start: { type: "string", description: "Start date of the search range (YYYY-MM-DD)" },
+        date_end: { type: "string", description: "End date of the search range (YYYY-MM-DD)" },
       },
       required: ["busy_data", "attendee_emails", "date_start", "date_end"],
     },
   },
   {
     name: "book_meeting",
-    description: "Google Calendar에 미팅 이벤트를 생성합니다.",
+    description: "Create a Google Calendar event for a meeting. Use the slot data from find_slot (slots[0]) to populate start, end, room_calendar_id, and room_name.",
     input_schema: {
       type: "object",
       properties: {
-        summary: { type: "string", description: "미팅 제목" },
-        start: { type: "string", description: "시작 시각 (ISO 8601 with timezone, 예: 2026-03-03T14:00:00+09:00)" },
-        end: { type: "string", description: "종료 시각 (ISO 8601 with timezone)" },
-        room_calendar_id: { type: "string", description: "회의실 캘린더 ID" },
-        room_name: { type: "string", description: "회의실 이름" },
-        attendee_emails: { type: "array", items: { type: "string" }, description: "참석자 이메일 목록" },
+        summary: { type: "string", description: "Meeting title" },
+        start: { type: "string", description: "Start time in ISO 8601 with timezone (e.g. 2026-03-03T14:00:00+09:00)" },
+        end: { type: "string", description: "End time in ISO 8601 with timezone" },
+        room_calendar_id: { type: "string", description: "Calendar ID of the meeting room (from slots[0].room_calendar_id)" },
+        room_name: { type: "string", description: "Display name of the meeting room (from slots[0].room_name)" },
+        attendee_emails: { type: "array", items: { type: "string" }, description: "List of attendee email addresses" },
       },
       required: ["summary", "start", "end", "room_calendar_id", "room_name", "attendee_emails"],
     },
   },
   {
     name: "update_meeting",
-    description: "기존 Google Calendar 미팅 이벤트를 수정합니다.",
+    description: "Modify an existing Google Calendar event. Only include the fields that need to change in the changes object.",
     input_schema: {
       type: "object",
       properties: {
-        event_id: { type: "string", description: "수정할 이벤트 ID" },
+        event_id: { type: "string", description: "ID of the event to update" },
         changes: {
           type: "object",
-          description: "변경할 필드",
+          description: "Fields to update. Only include fields that are changing.",
           properties: {
-            summary: { type: "string", description: "변경할 미팅 제목" },
-            start: { type: "string", description: "변경할 시작 시각 (ISO 8601 with timezone)" },
-            end: { type: "string", description: "변경할 종료 시각 (ISO 8601 with timezone)" },
-            attendee_emails: { type: "array", items: { type: "string" }, description: "변경할 참석자 이메일 목록" },
-            room_calendar_id: { type: "string", description: "변경할 회의실 캘린더 ID" },
-            room_name: { type: "string", description: "변경할 회의실 이름" },
+            summary: { type: "string", description: "New meeting title" },
+            start: { type: "string", description: "New start time (ISO 8601 with timezone)" },
+            end: { type: "string", description: "New end time (ISO 8601 with timezone)" },
+            attendee_emails: { type: "array", items: { type: "string" }, description: "Updated list of attendee email addresses" },
+            room_calendar_id: { type: "string", description: "Calendar ID of the new meeting room" },
+            room_name: { type: "string", description: "Display name of the new meeting room" },
           },
         },
       },
@@ -279,11 +279,11 @@ export const TOOL_DEFINITIONS: Tool[] = [
   },
   {
     name: "cancel_meeting",
-    description: "Google Calendar 미팅 이벤트를 삭제합니다.",
+    description: "Delete a Google Calendar event. Use the event_id from the existing booking in the request context.",
     input_schema: {
       type: "object",
       properties: {
-        event_id: { type: "string", description: "삭제할 이벤트 ID" },
+        event_id: { type: "string", description: "ID of the event to cancel" },
       },
       required: ["event_id"],
     },
