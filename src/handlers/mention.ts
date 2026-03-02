@@ -100,6 +100,7 @@ export async function handleMention(params: {
     threadTs: isThread ? threadTs : undefined,
     messageTs: event.ts,
     existingMetadata: existingMetadata ?? undefined,
+    lastBotMessage: existingMetadata?.last_bot_message,
   };
 
   // Agent 실행
@@ -129,6 +130,7 @@ export async function handleMention(params: {
       room_id: agentResult.room_id ?? existingMetadata?.room_id,
       preferred_time: agentResult.preferred_time ?? existingMetadata?.preferred_time,
       duration_minutes: agentResult.duration_minutes ?? existingMetadata?.duration_minutes,
+      last_bot_message: agentResult.text,
     };
 
     if (agentResult.action === "booked") {
@@ -144,8 +146,8 @@ export async function handleMention(params: {
       newMetadata = baseMetadata;
     }
   } else if (existingMetadata) {
-    // action: "none" 이면 기존 메타데이터 유지
-    newMetadata = existingMetadata;
+    // action: "none" 이면 기존 메타데이터 유지하되 직전 봇 응답 갱신
+    newMetadata = { ...existingMetadata, last_bot_message: agentResult.text };
   }
 
   // 쓰레드에 결과 포스트 + 메타데이터 저장

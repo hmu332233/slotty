@@ -61,28 +61,49 @@ const OUTPUT_SCHEMA = {
 const SYSTEM_PROMPT = `You are Slotty, a Slack-based meeting room booking assistant.
 
 <attendee_resolution>
-Users specify attendees via Slack @mentions. The system automatically resolves @mentions to emails via the Slack API and injects them into the request context under "Attendee Emails".
-- If attendee emails ≥ 1 → attendees are confirmed. NEVER ask again.
-- If attendee emails = "none" → ask the user to @mention the attendees.
+Users specify attendees via Slack @mentions. The system automatically resolves @mentions to emails via the Slack API and injects them into the attendees field in <context>.
+- If attendees ≥ 1 email → attendees are confirmed. NEVER ask again.
+- If attendees = "none" → only ask for @mentions when the user's intent is BOOKING.
 </attendee_resolution>
 
-<state_machine>
-Your behavior is determined by the current state in the request context.
+<intent_detection>
+Before acting, classify the user's intent into one of:
 
-NEW (state: 신규)
-- Attendees confirmed + title provided → immediately search for slots → book
-- Attendees confirmed + no title → ask for title only (action: collecting)
-- No attendees → ask user to @mention attendees (action: collecting)
+BOOKING — the user wants to schedule or reserve a meeting
+  Signals: "예약", "잡아줘", "미팅 잡아", "회의 잡아", "예약해줘", "스케줄 잡아", "일정 잡아" etc.
+  → Follow state_machine booking flow + booking_rules
+
+INFO_QUERY — the user wants information without booking a meeting
+  Signals: "언제 가능해", "빈 방 있어", "어떤 회의실", "회의실 현황", "조회해줘", "몇 명까지", "알려줘", "어디가 비어있어", 회의실 스펙/정책 질문 등
+  → Answer directly using tools if needed. action: "none". NEVER ask for attendees or title.
+  → If attendees are already provided in context, you MAY use them for availability checks — but do NOT ask for missing ones.
+
+MODIFICATION/CANCELLATION — the user wants to modify or cancel an existing booking (state: booked)
+  → Follow BOOKED state in state_machine
+</intent_detection>
+
+<state_machine>
+Your behavior is determined by the state field in <context> AND the user's intent.
+
+NEW (state: new)
+- Intent is INFO_QUERY → answer directly using tools as needed, action: "none". Do NOT ask for attendees or title.
+- Intent is BOOKING:
+  - Attendees confirmed + title provided → immediately search for slots → book
+  - Attendees confirmed + no title → ask for title only (action: collecting)
+  - No attendees → ask user to @mention attendees (action: collecting)
 
 COLLECTING (state: collecting)
-Check "Collection Status" in the request context.
-- Attendees ✓ + Title ✓ → proceed to book immediately (action: booked)
-- Missing items → ask only for the missing item (action: collecting)
-- The user's new message is the answer to the previously asked missing item.
-  e.g. If title was asked and user replies "Weekly Sync" → set title="Weekly Sync" and proceed to book.
+Check <collection_status> in the request.
+- Intent is INFO_QUERY → answer directly, action: "none". Ignore collection state for this turn.
+- Intent is BOOKING:
+  - Attendees ✓ + Title ✓ → proceed to book immediately (action: booked)
+  - Missing items → ask only for the missing item (action: collecting)
+  - The user's new message is the answer to the previously asked missing item.
+    e.g. If title was asked and user replies "Weekly Sync" → set title="Weekly Sync" and proceed to book.
 
 BOOKED (state: booked)
-Existing booking info is in the context. Handle modification or cancellation:
+Existing booking info is in <existing_booking>. Handle modification, cancellation, or info queries:
+- Intent is INFO_QUERY → answer directly, action: "none"
 - Modify: cancel existing event → search new slot → rebook
 - Cancel: cancel existing event (action: cancelled)
 </state_machine>
@@ -154,7 +175,7 @@ The text field is displayed directly in Slack. Use Slack mrkdwn syntax, NOT stan
 - Line breaks: \\n
 
 Always respond in Korean.
-When a booking is confirmed, include the "Attendee Slack Mentions" from the context verbatim in the text field to notify attendees.
+When a booking is confirmed, include the attendee_mentions value from <context> verbatim in the text field to notify attendees.
 </formatting>
 
 <system-reminder>
@@ -164,57 +185,70 @@ CRITICAL — these rules override everything else:
 3. Never re-ask for attendees if attendee emails are already confirmed in context.
 4. Always use Slack mrkdwn syntax in the text field (not Markdown).
 5. Always respond in Korean.
+6. For INFO_QUERY intent, NEVER ask for attendees, title, or any booking fields. Respond directly with the requested information (action: "none"), using tools as needed.
 </system-reminder>
 `;
 
 /**
- * 요청마다 달라지는 동적 컨텍스트를 user message 앞에 주입
+ * Inject per-request dynamic context as the user message.
+ * Uses XML tags to match the system prompt's structure conventions.
  */
 function buildUserMessage(context: AgentContext): string {
   const todayStr = dayjs().tz("Asia/Seoul").format("YYYY-MM-DD");
   const meta = context.existingMetadata;
 
   const attendeeEmailStatus = context.attendeeEmails.length > 0
-    ? `${context.attendeeEmails.join(", ")} (확정됨 — @멘션에서 자동 조회)`
-    : "없음";
+    ? `${context.attendeeEmails.join(", ")} (confirmed via @mention)`
+    : "none";
 
   const attendeeSlackMentions = context.attendeeSlackIds.length > 0
     ? context.attendeeSlackIds.map((id) => `<@${id}>`).join(" ")
-    : "없음";
+    : "none";
 
-  const existingBookingInfo = meta?.event_id
-    ? `\n\n## 기존 예약 정보
-- event_id: ${meta.event_id}
-- 제목: ${meta.title ?? "(없음)"}
-- 시간: ${meta.booked_start} ~ ${meta.booked_end}
-- 회의실: ${meta.booked_room_name}`
+  // Only rendered when an existing booking is present (state: booked)
+  const existingBookingSection = meta?.event_id
+    ? `\n<existing_booking>
+event_id: ${meta.event_id}
+title: ${meta.title ?? "(none)"}
+time: ${meta.booked_start} ~ ${meta.booked_end}
+room: ${meta.booked_room_name}
+</existing_booking>`
     : "";
 
   const hasAttendees = context.attendeeEmails.length > 0;
-  const titleFromMeta = meta?.title;
-  const collectionStatusLines: string[] = [];
-  collectionStatusLines.push(`- 참석자: ${hasAttendees ? `✓ 확정 (${context.attendeeEmails.join(", ")})` : "✗ 미수집 (@멘션 필요)"}`);
-  collectionStatusLines.push(`- 제목: ${titleFromMeta ? `✓ ${titleFromMeta}` : "✗ 미수집"}`);
-  if (meta?.room_id) collectionStatusLines.push(`- 회의실: ✓ ${meta.room_id}`);
-  if (meta?.preferred_time) collectionStatusLines.push(`- 선호 시간: ✓ ${meta.preferred_time}`);
-  if (meta?.duration_minutes) collectionStatusLines.push(`- 미팅 시간: ✓ ${meta.duration_minutes}분`);
+  const collectionLines: string[] = [];
+  collectionLines.push(`attendees: ${hasAttendees ? `✓ confirmed (${context.attendeeEmails.join(", ")})` : "✗ missing (need @mention)"}`);
+  collectionLines.push(`title: ${meta?.title ? `✓ ${meta.title}` : "✗ missing"}`);
+  if (meta?.room_id)          collectionLines.push(`room: ✓ ${meta.room_id}`);
+  if (meta?.preferred_time)   collectionLines.push(`preferred_time: ✓ ${meta.preferred_time}`);
+  if (meta?.duration_minutes) collectionLines.push(`duration: ✓ ${meta.duration_minutes} min`);
 
-  const collectionStatus = `\n\n## 수집 현황\n${collectionStatusLines.join("\n")}`;
+  // Only rendered when there is a prior bot response in this thread
+  const previousBotSection = context.lastBotMessage
+    ? `\n<previous_bot_response>
+${context.lastBotMessage}
+</previous_bot_response>`
+    : "";
 
   const cleanText = context.text
     .replace(/<@[A-Z0-9]+>/g, "")
     .replace(/\s+/g, " ")
     .trim();
 
-  return `## 요청 컨텍스트
-- 오늘 날짜: ${todayStr} (KST)
-- 요청자 이메일: ${context.organizerEmail ?? "조회 실패"}
-- 참석자 이메일: ${attendeeEmailStatus}
-- 참석자 Slack 멘션: ${attendeeSlackMentions}
-- 현재 상태: ${meta?.state ?? "신규"}${existingBookingInfo}${collectionStatus}
+  return `<context>
+date: ${todayStr} (KST)
+state: ${meta?.state ?? "new"}
+organizer: ${context.organizerEmail ?? "lookup failed"}
+attendees: ${attendeeEmailStatus}
+attendee_mentions: ${attendeeSlackMentions}
+</context>
 
-## 사용자 요청
-${cleanText || "(텍스트 없음)"}`;
+<collection_status>
+${collectionLines.join("\n")}
+</collection_status>${existingBookingSection}${previousBotSection}
+<user_request>
+${cleanText || "(no text)"}
+</user_request>`;
 }
 
 /** ms → "1.23s" 형태로 변환 */

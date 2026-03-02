@@ -55,6 +55,9 @@ export interface SlottyMetadata {
   booked_end?: string;            // 확정된 종료 시간 (ISO 8601)
   booked_room_id?: string;        // 확정된 회의실 ID
   booked_room_name?: string;      // 확정된 회의실 이름
+
+  // 대화 컨텍스트
+  last_bot_message?: string;      // 직전 봇 응답 텍스트
 }
 
 // Slack 이벤트 타입
@@ -82,6 +85,7 @@ export interface AgentContext {
   threadTs?: string;
   messageTs: string;
   existingMetadata?: SlottyMetadata;
+  lastBotMessage?: string;       // 직전 봇 응답 텍스트
 }
 
 // Agent 구조화 출력 타입 (JSON Schema OUTPUT_SCHEMA와 1:1 대응)
