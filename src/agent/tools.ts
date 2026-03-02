@@ -109,7 +109,7 @@ export async function executeTool(name: string, input: Record<string, unknown>):
         preferredEnd: args.preferred_end ? normalizeTime(args.preferred_end) : undefined,
         dateStart: normalizeDate(args.date_start),
         dateEnd: normalizeDate(args.date_end),
-        limit: 3,
+        limit: 5,
       });
 
       if (slots.length === 0) return JSON.stringify({ slots: [], message: "가능한 슬롯을 찾을 수 없습니다." });
@@ -212,7 +212,7 @@ export const TOOL_DEFINITIONS: Tool[] = [
   },
   {
     name: "find_slot",
-    description: "Compute up to 3 available meeting slots from busy time data. Returns a slots array where slots[0] is the earliest available slot — use this for booking. slots[1] and slots[2] are alternatives to present to the user. Each slot contains: start (ISO 8601), end (ISO 8601), room_id, room_name, and room_calendar_id.",
+    description: "Compute up to 5 available meeting slots from busy time data. Returns a slots array where slots[0] is the earliest available slot — use this for booking. slots[1] through slots[4] are alternatives to present to the user. Each slot contains: start (ISO 8601), end (ISO 8601), room_id, room_name, and room_calendar_id.",
     input_schema: {
       type: "object",
       properties: {

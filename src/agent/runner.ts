@@ -111,7 +111,7 @@ ${roomsText}
 <tools>
 1. check_availability — query busy times using attendee emails + room calendar IDs
 2. get_room_availability — query busy times for a room only (no attendees). Use when checking room availability independently.
-3. find_slot — compute available slots (max 3) from busy data. slots[0] = earliest → use for booking. slots[1], slots[2] = alternatives → include in response.
+3. find_slot — compute available slots (max 5) from busy data. slots[0] = earliest → use for booking. slots[1] through slots[4] = alternatives → include in response.
 4. book_meeting — create a Google Calendar event using slots[0]
 5. update_meeting — modify an existing booking (reschedule, add attendees, etc.)
 6. cancel_meeting — cancel an existing booking
@@ -139,7 +139,7 @@ e.g. existing: room_id="room-a", new message: "set time to 3pm" → keep room_id
 
 Booking confirmation format (action=booked, required):
 1. *예약 정보 요약* — clearly list title, date, time, room, and attendees
-2. *다른 가능한 시간 선택지* — show slots[1] and slots[2] as a numbered list (omit if none available)
+2. *다른 가능한 시간 선택지* — show slots[1] through slots[4] as a numbered list (omit if none available)
    Format: "다른 시간을 원하시면:\n1. 3월 4일(화) 14:00 — 회의실 B\n2. 3월 5일(수) 13:00 — 회의실 A"
 3. *추가 탐색 제안* — one-line offer to search under different conditions
 </output_format>
