@@ -19,17 +19,25 @@ export async function getMetadataFromThread(params: {
       botUserId: ENV.SLACK_BOT_USER_ID,
     });
 
-    if (!botMessage?.metadata) return null;
+    if (!botMessage?.metadata) {
+      console.log(`[getMetadataFromThread] 메타데이터 없음 (첫 메시지이거나 metadata:read 스코프 미설정) channel=${params.channel} threadTs=${params.threadTs}`);
+      return null;
+    }
 
     const meta = botMessage.metadata as {
       event_type?: string;
       event_payload?: unknown;
     };
 
-    if (meta.event_type !== METADATA_EVENT_TYPE) return null;
+    if (meta.event_type !== METADATA_EVENT_TYPE) {
+      console.warn(`[getMetadataFromThread] event_type 불일치: ${meta.event_type}`);
+      return null;
+    }
 
+    console.log(`[getMetadataFromThread] 메타데이터 복원 성공 state=${(meta.event_payload as SlottyMetadata)?.state}`);
     return meta.event_payload as SlottyMetadata;
-  } catch {
+  } catch (err) {
+    console.error(`[getMetadataFromThread] 메타데이터 조회 실패 channel=${params.channel} threadTs=${params.threadTs}`, err);
     return null;
   }
 }

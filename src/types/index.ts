@@ -4,7 +4,6 @@ export interface MeetingRoom {
   name: string;
   calendarId: string;
   capacity: number;
-  floor: string;
 }
 
 // Busy 시간대 타입
@@ -42,7 +41,20 @@ export type SchedulingState = "collecting" | "booked" | "cancelled";
 export interface SlottyMetadata {
   state: SchedulingState;
   organizer_slack_id: string;
-  booking?: Booking;
+
+  // 수집 정보 (예약 전에도 저장)
+  attendee_slack_ids?: string[];  // 참석자 Slack ID
+  title?: string;                 // 미팅 제목
+  room_id?: string;               // 사용자 지정 회의실
+  preferred_time?: string;        // 사용자 지정 선호 시간 (ISO 8601)
+  duration_minutes?: number;      // 미팅 시간 (기본 30분)
+
+  // 예약 완료 후 추가
+  event_id?: string;              // Google Calendar 이벤트 ID
+  booked_start?: string;          // 확정된 시작 시간 (ISO 8601)
+  booked_end?: string;            // 확정된 종료 시간 (ISO 8601)
+  booked_room_id?: string;        // 확정된 회의실 ID
+  booked_room_name?: string;      // 확정된 회의실 이름
 }
 
 // Slack 이벤트 타입
@@ -63,6 +75,7 @@ export interface SlackMentionEvent {
 export interface AgentContext {
   text: string;
   organizerSlackId: string;
+  organizerEmail?: string;       // 요청자 이메일 (Slack API로 조회)
   attendeeSlackIds: string[];
   attendeeEmails: string[];
   channel: string;
@@ -75,6 +88,12 @@ export interface AgentContext {
 export interface AgentOutput {
   display_text: string;
   action: "booked" | "cancelled" | "collecting" | "none";
+  collected?: {
+    room_id?: string;
+    preferred_time?: string;    // ISO 8601
+    duration_minutes?: number;
+    title?: string;
+  };
   booking?: {
     event_id: string;
     date: string;
@@ -89,7 +108,7 @@ export interface AgentOutput {
 
 // Agent 실행 결과 (discriminated union)
 export type AgentResult =
-  | { text: string; action: "booked"; booking: AgentOutput["booking"] & {} }
-  | { text: string; action: "cancelled"; cancelledEventId?: string }
-  | { text: string; action: "collecting" }
-  | { text: string; action?: undefined };
+  | { text: string; action: "booked"; booking: AgentOutput["booking"] & {}; collected?: AgentOutput["collected"] }
+  | { text: string; action: "cancelled"; cancelledEventId?: string; collected?: AgentOutput["collected"] }
+  | { text: string; action: "collecting"; collected?: AgentOutput["collected"] }
+  | { text: string; action?: undefined; collected?: AgentOutput["collected"] };

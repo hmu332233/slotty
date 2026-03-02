@@ -8,6 +8,7 @@ dayjs.extend(utc);
 dayjs.extend(timezone);
 
 const KST = "Asia/Seoul";
+const DEFAULT_CALENDAR_ID = process.env.GOOGLE_CALENDAR_ID || "primary";
 
 /**
  * FreeBusy API로 참석자/회의실의 busy 시간대 조회
@@ -60,7 +61,7 @@ export async function bookMeeting(params: {
   roomCalendarId: string;
   roomName: string;
   attendeeEmails: string[];
-}): Promise<{ event_id: string }> {
+}): Promise<{ event_id: string; calendar_id: string }> {
   const calendar = getCalendarClient();
 
   const attendees = [
@@ -69,7 +70,7 @@ export async function bookMeeting(params: {
   ];
 
   const response = await calendar.events.insert({
-    calendarId: "primary",
+    calendarId: DEFAULT_CALENDAR_ID,
     requestBody: {
       summary: params.summary,
       start: {
@@ -90,7 +91,7 @@ export async function bookMeeting(params: {
     throw new Error("Failed to create calendar event: no event ID returned");
   }
 
-  return { event_id: eventId };
+  return { event_id: eventId, calendar_id: DEFAULT_CALENDAR_ID };
 }
 
 /**
@@ -98,6 +99,7 @@ export async function bookMeeting(params: {
  */
 export async function updateMeeting(params: {
   eventId: string;
+  calendarId: string;
   changes: {
     summary?: string;
     start?: string;
@@ -111,7 +113,7 @@ export async function updateMeeting(params: {
 
   // 기존 이벤트 조회
   const existing = await calendar.events.get({
-    calendarId: "primary",
+    calendarId: params.calendarId,
     eventId: params.eventId,
   });
 
@@ -150,7 +152,7 @@ export async function updateMeeting(params: {
   }
 
   await calendar.events.patch({
-    calendarId: "primary",
+    calendarId: params.calendarId,
     eventId: params.eventId,
     requestBody: patch,
   });
@@ -159,11 +161,11 @@ export async function updateMeeting(params: {
 /**
  * 이벤트 삭제
  */
-export async function cancelMeeting(eventId: string): Promise<void> {
+export async function cancelMeeting(eventId: string, calendarId: string): Promise<void> {
   const calendar = getCalendarClient();
 
   await calendar.events.delete({
-    calendarId: "primary",
+    calendarId,
     eventId,
   });
 }

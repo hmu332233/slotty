@@ -1,11 +1,13 @@
-import { google, type Auth } from "googleapis";
+import { auth as googleAuth, calendar } from "@googleapis/calendar";
 import { ENV } from "../config/env.js";
+
+type OAuth2Client = InstanceType<typeof googleAuth.OAuth2>;
 
 /**
  * Google OAuth2 클라이언트 생성 (인증 전 - auth flow용)
  */
-export function createOAuth2Client(): InstanceType<typeof google.auth.OAuth2> {
-  return new google.auth.OAuth2(
+export function createOAuth2Client(): OAuth2Client {
+  return new googleAuth.OAuth2(
     ENV.GOOGLE_CLIENT_ID,
     ENV.GOOGLE_CLIENT_SECRET,
     ENV.GOOGLE_REDIRECT_URI
@@ -15,7 +17,7 @@ export function createOAuth2Client(): InstanceType<typeof google.auth.OAuth2> {
 /**
  * refresh_token이 설정된 인증 완료 OAuth2 클라이언트 (API 호출용)
  */
-export function getAuthenticatedOAuth2Client(): InstanceType<typeof google.auth.OAuth2> {
+export function getAuthenticatedOAuth2Client(): OAuth2Client {
   const client = createOAuth2Client();
   client.setCredentials({ refresh_token: ENV.GOOGLE_REFRESH_TOKEN });
   return client;
@@ -26,5 +28,5 @@ export function getAuthenticatedOAuth2Client(): InstanceType<typeof google.auth.
  */
 export function getCalendarClient() {
   const auth = getAuthenticatedOAuth2Client();
-  return google.calendar({ version: "v3", auth });
+  return calendar({ version: "v3", auth });
 }

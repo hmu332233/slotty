@@ -10,8 +10,8 @@ export default function handler(req: VercelRequest, res: VercelResponse) {
   const oauth2Client = createOAuth2Client();
 
   const scopes = [
-    "https://www.googleapis.com/auth/calendar",
-    "https://www.googleapis.com/auth/calendar.events",
+    "https://www.googleapis.com/auth/calendar.readonly", // 캘린더는 읽기만
+    "https://www.googleapis.com/auth/calendar.events",   // 이벤트는 보기/생성/수정
   ];
 
   const authUrl = oauth2Client.generateAuthUrl({

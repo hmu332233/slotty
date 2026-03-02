@@ -47,9 +47,17 @@ export async function getUserEmail(userId: string): Promise<string | null> {
 
   try {
     const response = await client.users.info({ user: userId });
-    if (!response.ok || !response.user) return null;
-    return response.user.profile?.email ?? null;
-  } catch {
+    if (!response.ok || !response.user) {
+      console.warn(`[getUserEmail] users.info 실패 userId=${userId} error=${response.error}`);
+      return null;
+    }
+    const email = response.user.profile?.email ?? null;
+    if (!email) {
+      console.warn(`[getUserEmail] 이메일 없음 userId=${userId} (Slack 프로필에 이메일 미설정 또는 권한 부족)`);
+    }
+    return email;
+  } catch (err) {
+    console.error(`[getUserEmail] 예외 발생 userId=${userId}`, err);
     return null;
   }
 }
@@ -62,6 +70,8 @@ export async function getUserEmails(
 ): Promise<Map<string, string>> {
   const emailMap = new Map<string, string>();
 
+  if (userIds.length === 0) return emailMap;
+
   await Promise.all(
     userIds.map(async (userId) => {
       const email = await getUserEmail(userId);
@@ -70,6 +80,10 @@ export async function getUserEmails(
       }
     })
   );
+
+  const successCount = emailMap.size;
+  const failedIds = userIds.filter((id) => !emailMap.has(id));
+  console.log(`[getUserEmails] 조회 완료: ${successCount}/${userIds.length}명 성공${failedIds.length > 0 ? `, 실패: ${failedIds.join(", ")}` : ""}`);
 
   return emailMap;
 }
