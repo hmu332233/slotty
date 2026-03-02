@@ -3,7 +3,7 @@ import { z } from "zod";
 import dayjs from "dayjs";
 import utc from "dayjs/plugin/utc.js";
 import timezone from "dayjs/plugin/timezone.js";
-import { checkAvailability, bookMeeting, updateMeeting, cancelMeeting } from "../services/calendar.js";
+import { checkAvailability, bookMeeting, updateMeeting, cancelMeeting, DEFAULT_CALENDAR_ID } from "../services/calendar.js";
 import { findSlots } from "../services/scheduler.js";
 import { MEETING_ROOMS } from "../config/rooms.js";
 import type { BusyData } from "../types/index.js";
@@ -140,7 +140,6 @@ export async function executeTool(name: string, input: Record<string, unknown>):
     case "update_meeting": {
       const args = z.object({
         event_id: z.string(),
-        calendar_id: z.string(),
         changes: z.object({
           summary: z.string().optional(),
           start: z.string().optional(),
@@ -153,7 +152,7 @@ export async function executeTool(name: string, input: Record<string, unknown>):
 
       await updateMeeting({
         eventId: args.event_id,
-        calendarId: args.calendar_id,
+        calendarId: DEFAULT_CALENDAR_ID,
         changes: {
           summary: args.changes.summary,
           start: args.changes.start,
@@ -169,10 +168,9 @@ export async function executeTool(name: string, input: Record<string, unknown>):
     case "cancel_meeting": {
       const args = z.object({
         event_id: z.string(),
-        calendar_id: z.string(),
       }).parse(input);
 
-      await cancelMeeting(args.event_id, args.calendar_id);
+      await cancelMeeting(args.event_id, DEFAULT_CALENDAR_ID);
       return JSON.stringify({ success: true });
     }
 
@@ -263,7 +261,6 @@ export const TOOL_DEFINITIONS: Tool[] = [
       type: "object",
       properties: {
         event_id: { type: "string", description: "수정할 이벤트 ID" },
-        calendar_id: { type: "string", description: "이벤트가 속한 캘린더 ID (book_meeting 결과의 calendar_id)" },
         changes: {
           type: "object",
           description: "변경할 필드",
@@ -277,7 +274,7 @@ export const TOOL_DEFINITIONS: Tool[] = [
           },
         },
       },
-      required: ["event_id", "calendar_id", "changes"],
+      required: ["event_id", "changes"],
     },
   },
   {
@@ -287,9 +284,8 @@ export const TOOL_DEFINITIONS: Tool[] = [
       type: "object",
       properties: {
         event_id: { type: "string", description: "삭제할 이벤트 ID" },
-        calendar_id: { type: "string", description: "이벤트가 속한 캘린더 ID (book_meeting 결과의 calendar_id)" },
       },
-      required: ["event_id", "calendar_id"],
+      required: ["event_id"],
     },
   },
 ];

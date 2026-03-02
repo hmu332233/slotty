@@ -8,7 +8,7 @@ dayjs.extend(utc);
 dayjs.extend(timezone);
 
 const KST = "Asia/Seoul";
-const DEFAULT_CALENDAR_ID = process.env.GOOGLE_CALENDAR_ID || "primary";
+export const DEFAULT_CALENDAR_ID = process.env.GOOGLE_CALENDAR_ID || "primary";
 
 /**
  * FreeBusy API로 참석자/회의실의 busy 시간대 조회
