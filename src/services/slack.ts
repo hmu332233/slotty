@@ -1,5 +1,6 @@
 import { WebClient } from "@slack/web-api";
 import { ENV } from "../config/env.js";
+import type { ConversationMessage } from "../types/index.js";
 
 // Slack WebClient 싱글턴
 let _client: WebClient | null = null;
@@ -130,6 +131,74 @@ export async function getThreadBotMessage(params: {
     };
   } catch {
     return null;
+  }
+}
+
+/**
+ * 쓰레드 대화 히스토리 조회
+ * 봇이 멘션된 사용자 메시지 + 봇 응답만 시간순으로 반환 (현재 메시지 제외)
+ * 봇과 무관한 일반 대화는 필터링
+ * @param limit 최대 메시지 수 (기본값: 20)
+ */
+export async function getThreadMessages(params: {
+  channel: string;
+  threadTs: string;
+  botUserId: string;
+  currentMessageTs: string;
+  limit?: number;
+}): Promise<ConversationMessage[]> {
+  const client = getClient();
+  const limit = params.limit ?? 20;
+
+  try {
+    const response = await client.conversations.replies({
+      channel: params.channel,
+      ts: params.threadTs,
+      include_all_metadata: false,
+      limit: 100,
+    });
+
+    if (!response.ok || !response.messages) return [];
+
+    const botMention = `<@${params.botUserId}>`;
+
+    const messages = response.messages
+      // 루트 메시지 및 현재 메시지 제외
+      .filter((msg) => msg.ts !== params.threadTs && msg.ts !== params.currentMessageTs)
+      // 봇 메시지이거나, 봇을 멘션한 사용자 메시지만 포함
+      .filter((msg) => {
+        const isBot = msg.user === params.botUserId || msg.bot_id !== undefined;
+        const mentionsBot = msg.text?.includes(botMention) ?? false;
+        return isBot || mentionsBot;
+      })
+      // 시간순 정렬
+      .sort((a, b) => parseFloat(a.ts ?? "0") - parseFloat(b.ts ?? "0"));
+
+    const history: ConversationMessage[] = messages
+      .map((msg): ConversationMessage | null => {
+        const text = msg.text?.trim();
+        if (!text) return null;
+
+        const isBot = msg.user === params.botUserId || msg.bot_id !== undefined;
+        return {
+          role: isBot ? "assistant" : "user",
+          content: text,
+        };
+      })
+      .filter((m): m is ConversationMessage => m !== null);
+
+    // 최근 limit 개만 반환
+    const trimmed = history.slice(-limit);
+
+    // user로 시작해야 하므로 앞부분을 잘라냄 (assistant로 시작하면 제거)
+    const firstUserIdx = trimmed.findIndex((m) => m.role === "user");
+    const result = firstUserIdx > 0 ? trimmed.slice(firstUserIdx) : trimmed;
+
+    console.log(`[getThreadMessages] 대화 히스토리 ${result.length}개 메시지 로드 (channel=${params.channel}, threadTs=${params.threadTs})`);
+    return result;
+  } catch (err) {
+    console.error("[getThreadMessages] 조회 실패", err);
+    return [];
   }
 }
 

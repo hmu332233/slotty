@@ -217,13 +217,6 @@ room: ${meta.booked_room_name}
   if (meta?.preferred_time)   collectionLines.push(`preferred_time: ✓ ${meta.preferred_time}`);
   if (meta?.duration_minutes) collectionLines.push(`duration: ✓ ${meta.duration_minutes} min`);
 
-  // Only rendered when there is a prior bot response in this thread
-  const previousBotSection = context.lastBotMessage
-    ? `\n<previous_bot_response>
-${context.lastBotMessage}
-</previous_bot_response>`
-    : "";
-
   const cleanText = context.text
     .replace(/<@[A-Z0-9]+>/g, "")
     .replace(/\s+/g, " ")
@@ -239,7 +232,7 @@ attendee_mentions: ${attendeeSlackMentions}
 
 <collection_status>
 ${collectionLines.join("\n")}
-</collection_status>${existingBookingSection}${previousBotSection}
+</collection_status>${existingBookingSection}
 <user_request>
 ${cleanText || "(no text)"}
 </user_request>`;
@@ -271,9 +264,18 @@ export async function runAgent(context: AgentContext): Promise<AgentOutput> {
   };
 
   const tools: Anthropic.Tool[] = [...TOOL_DEFINITIONS, finalAnswerTool];
-  const messages: Anthropic.MessageParam[] = [
-    { role: "user", content: buildUserMessage(context) },
-  ];
+
+  // 대화 히스토리가 있으면 이전 대화를 먼저 포함
+  const messages: Anthropic.MessageParam[] = [];
+  if (context.conversationHistory && context.conversationHistory.length > 0) {
+    for (const msg of context.conversationHistory) {
+      messages.push({ role: msg.role, content: msg.content });
+    }
+    console.log(`[runAgent] 대화 히스토리 ${context.conversationHistory.length}개 메시지 포함`);
+  }
+
+  // 현재 요청 (동적 컨텍스트 포함)
+  messages.push({ role: "user", content: buildUserMessage(context) });
 
   const MAX_TURNS = 10;
 
@@ -283,7 +285,7 @@ export async function runAgent(context: AgentContext): Promise<AgentOutput> {
     let response: Anthropic.Message;
     try {
       response = await client.messages.create({
-        model: "claude-haiku-4-5-20251001",
+        model: "claude-sonnet-4-6",
         max_tokens: 4096,
         system: SYSTEM_PROMPT,
         tools,

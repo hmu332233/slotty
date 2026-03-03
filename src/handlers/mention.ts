@@ -1,8 +1,8 @@
-import { getUserEmails, postThreadMessage } from "../services/slack.js";
+import { getUserEmails, postThreadMessage, getThreadMessages } from "../services/slack.js";
 import { ENV } from "../config/env.js";
 import { getMetadataFromThread, buildMetadata } from "../state/metadata.js";
 import { runAgent } from "../agent/runner.js";
-import type { SlackMentionEvent, AgentContext, AgentOutput, SlottyMetadata } from "../types/index.js";
+import type { SlackMentionEvent, AgentContext, AgentOutput, SlottyMetadata, ConversationMessage } from "../types/index.js";
 
 /**
  * Slack 텍스트에서 @멘션된 사용자 ID 추출
@@ -40,11 +40,18 @@ export async function handleMention(params: {
 
   // 이전 메타데이터 복원 (쓰레드가 있을 때만)
   let existingMetadata: SlottyMetadata | null = null;
+  let conversationHistory: ConversationMessage[] = [];
   if (isThread) {
-    existingMetadata = await getMetadataFromThread({
-      channel: event.channel,
-      threadTs,
-    });
+    [existingMetadata, conversationHistory] = await Promise.all([
+      getMetadataFromThread({ channel: event.channel, threadTs }),
+      getThreadMessages({
+        channel: event.channel,
+        threadTs,
+        botUserId,
+        currentMessageTs: event.ts,
+        limit: 20,  // user+bot 최대 20개 메시지
+      }),
+    ]);
   }
 
   // 메타데이터 로깅
@@ -100,7 +107,7 @@ export async function handleMention(params: {
     threadTs: isThread ? threadTs : undefined,
     messageTs: event.ts,
     existingMetadata: existingMetadata ?? undefined,
-    lastBotMessage: existingMetadata?.last_bot_message,
+    conversationHistory: conversationHistory.length > 0 ? conversationHistory : undefined,
   };
 
   // Agent 실행
@@ -130,7 +137,6 @@ export async function handleMention(params: {
       room_id: agentResult.room_id ?? existingMetadata?.room_id,
       preferred_time: agentResult.preferred_time ?? existingMetadata?.preferred_time,
       duration_minutes: agentResult.duration_minutes ?? existingMetadata?.duration_minutes,
-      last_bot_message: agentResult.text,
     };
 
     if (agentResult.action === "booked") {
@@ -146,8 +152,8 @@ export async function handleMention(params: {
       newMetadata = baseMetadata;
     }
   } else if (existingMetadata) {
-    // action: "none" 이면 기존 메타데이터 유지하되 직전 봇 응답 갱신
-    newMetadata = { ...existingMetadata, last_bot_message: agentResult.text };
+    // action: "none" 이면 기존 메타데이터 유지
+    newMetadata = { ...existingMetadata };
   }
 
   // 쓰레드에 결과 포스트 + 메타데이터 저장
