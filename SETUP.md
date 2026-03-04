@@ -58,6 +58,7 @@ pnpm vercel link
 | `chat:write` | 채널에 메시지 전송 |
 | `users:read` | 사용자 정보 조회 |
 | `users:read.email` | 사용자 이메일 조회 |
+| `channels:history` | 쓰레드 조회 |
 
 ### 3-3. Event Subscriptions 설정
 
